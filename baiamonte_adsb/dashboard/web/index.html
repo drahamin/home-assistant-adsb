@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="adsbhub-targets.css?v=231">
   <link id="automatic-theme" rel="stylesheet" href="theme.css?v=230">
   <link id="forced-dark-theme" rel="stylesheet" href="forced-dark.css?v=230" media="not all">
+  <link rel="stylesheet" href="top-nav.css?v=2512">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true"><defs>
@@ -39,20 +40,25 @@
     <symbol id="i-airport" viewBox="0 0 24 24"><path d="M4 20h16M6 20V9h12v11M9 13h2M13 13h2M9 17h2M13 17h2M9 9V5h6v4"/></symbol>
   </defs></svg>
   <div class="shell">
-    <aside>
-      <div class="brand"><img src="brand-icon.png" alt=""><span><strong>Baiamonte ADS-B</strong><small>Estate airspace watch</small></span></div>
-      <nav>
-        <button class="nav active" data-page="overview"><svg><use href="#i-grid"/></svg>Overview</button>
+    <div class="dashboard-top">
+      <header class="masthead">
+        <div class="brand"><img src="brand-icon.png" alt=""><span><small>Tenuta Baiamonte</small><strong>Baiamonte ADS-B</strong></span></div>
+        <div class="header-tools">
+          <div class="estate-note"><i id="side-light"></i><span><b id="side-status">Starting the airspace watch</b><small id="last-check">Waiting for receiver</small></span></div>
+          <button id="refresh" type="button" aria-label="Refresh dashboard" title="Refresh dashboard"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button>
+        </div>
+      </header>
+      <nav aria-label="ADS-B dashboard">
+        <button class="nav active" data-page="overview" aria-current="page"><svg><use href="#i-grid"/></svg>Overview</button>
         <button class="nav" data-page="aircraft"><svg><use href="#i-plane"/></svg>Live traffic <em id="nav-count">0</em></button>
         <button class="nav" data-page="airband"><svg><use href="#i-radio"/></svg>VHF airband <em id="vhf-nav-state">Off</em></button>
         <button class="nav" data-page="weather"><svg><use href="#i-weather"/></svg>Weather</button>
         <button class="nav" data-page="airport"><svg><use href="#i-airport"/></svg>Airport board</button>
         <button class="nav" data-page="area"><svg><use href="#i-network"/></svg>Watch area</button>
       </nav>
-      <div class="estate-note"><i id="side-light"></i><span><b>1090 MHz receiver</b><small id="side-status">Starting the airspace watch</small></span></div>
-    </aside>
+    </div>
     <main>
-      <header><div><p class="eyebrow">TENUTA BAIAMONTE · AIRSPACE OPERATIONS</p><h1 id="page-title">Overview</h1></div><div class="header-tools"><span id="last-check">Waiting for receiver</span><button id="refresh"><svg><use href="#i-refresh"/></svg>Refresh</button></div></header>
+      <div class="page-heading"><h1 id="page-title">Overview</h1></div>
       <section class="page active" id="overview">
         <div class="hero"><div class="hero-copy"><span>BAIAMONTE AIR WATCH · LIVE ADS-B</span><h2>Every aircraft above the estate, in one clear view.</h2><p>Local 1090 MHz broadcasts, receiver health, and feeder network status brought together for quiet, reliable operations.</p><div class="hero-state"><i id="hero-light"></i><b id="hero-status">Connecting to the receiver…</b></div></div><div class="hero-emblem"><img src="brand-icon.png" alt="Baiamonte aviation emblem"></div></div>
         <div class="summary-strip"><div><small>RECEIVER</small><b id="receiver-status">Starting</b></div><div><small>AIRCRAFT IN VIEW</small><b id="aircraft-count">0 active</b></div><div><small>WITH POSITION</small><b id="positioned-count">0 mapped</b></div><div><small>PORTAL LINKS</small><b id="portal-count">Checking</b></div></div>
@@ -97,7 +103,7 @@
   </div>
   <script src="map.js?v=259"></script>
   <script src="airport.js?v=200"></script>
-  <script src="app.js?v=259"></script>
+  <script src="app.js?v=2512"></script>
   <script src="theme-control.js?v=230"></script>
   <script src="operations.js?v=234"></script>
   <script src="miami-proxy.js?v=250"></script>

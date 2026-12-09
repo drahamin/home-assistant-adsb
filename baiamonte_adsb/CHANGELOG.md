@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.12
+
+- Moves dashboard navigation into a responsive top bar with receiver status, refresh, and a gold underline for the current page. The standalone TV view is unchanged.
+
 ## 2.5.11
 
 - Build Bullseye-security dependencies from Debian's official archive after their packages moved out of the live security pool.
