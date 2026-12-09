@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.13
+
+- Fix dashboard tab switching and restore live target rendering. Match the Vineyard Operations header and replace the large overview banner with a compact receiver status row.
+
 ## 2.5.12
 
 - Moves dashboard navigation into a responsive top bar with receiver status, refresh, and a gold underline for the current page. The standalone TV view is unchanged.
