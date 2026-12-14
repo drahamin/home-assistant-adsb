@@ -15,6 +15,11 @@
   const MAX_LATITUDE = 85.05112878;
   const WEATHER_METADATA_URL = 'api/weather-maps';
   const WEATHER_CACHE_MS = 5 * 60 * 1000;
+  const WEATHER_TILE_RETRY_MS = 15 * 1000;
+  const WEATHER_STALE_MS = 30 * 60 * 1000;
+  const radarClock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit',
+  });
   const AIRCRAFT_ICON = '<svg class="aircraft-shape" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-.8 0-1.2.8-1.4 1.6L9.4 9 3 13v2l6.2-1.7-.4 5.1-2.4 1.8v1.5l5.6-1.2 5.6 1.2v-1.5l-2.4-1.8-.4-5.1L21 15v-2l-6.4-4-1.2-5.4C13.2 2.8 12.8 2 12 2z"/></svg>';
   const ALTITUDE_BANDS = [
     {maximum: 0, color: '#9b948a', short: 'GND', label: 'Ground'},
@@ -78,7 +83,7 @@
         .then(payload => {
           const frames = payload && payload.radar && payload.radar.past || [];
           const latest = frames[frames.length - 1];
-          if (!payload.host || !latest || !latest.path) throw new Error('RainViewer returned no radar frame');
+          if (!payload.host || !latest || !latest.path || !Number.isFinite(latest.time)) throw new Error('RainViewer returned no radar frame');
           weatherFetchedAt = Date.now();
           weatherMetadata = Object.assign({host: payload.host}, latest);
           return weatherMetadata;
@@ -326,7 +331,8 @@
       this.attribution.rel = 'noopener';
       this.attribution.textContent = 'Weather radar · RainViewer';
       if (!this.attribution.parentNode) this.container.append(this.attribution);
-      this.signature = '';
+      this.tiles = new Map();
+      this.renderGeneration = 0;
       this.setVisible(false);
     }
 
@@ -334,19 +340,33 @@
       this.layer.hidden = !visible;
       this.status.hidden = !visible;
       this.attribution.hidden = !visible;
-      if (!visible) this.signature = '';
+    }
+
+    updateStatus(frame) {
+      const tiles = [...this.tiles.values()];
+      if (tiles.some(tile => tile.naturalWidth > 0)) {
+        const timestamp = frame.time * 1000;
+        const label = Date.now() - timestamp > WEATHER_STALE_MS ? 'LAST RAIN RADAR' : 'RAIN RADAR';
+        this.status.textContent = `${label} · ${radarClock.format(timestamp)} SICILY`;
+      } else {
+        this.status.textContent = tiles.some(tile => !tile.complete)
+          ? 'Loading rain radar…'
+          : 'Rain radar unavailable';
+      }
     }
 
     render(view, configuration = {}) {
+      const generation = ++this.renderGeneration;
       if (!configuration.enabled) {
         this.setVisible(false);
-        this.layer.innerHTML = '';
+        this.layer.textContent = '';
+        this.tiles.clear();
         return;
       }
       this.status.hidden = false;
-      this.status.textContent = 'Loading live rain radar…';
+      if (!this.tiles.size) this.status.textContent = 'Loading rain radar…';
       return latestWeatherFrame().then(frame => {
-        if (!configuration.enabled) return;
+        if (generation !== this.renderGeneration) return;
         const sourceZoom = Math.min(view.zoom, 7);
         const zoomScale = Math.pow(2, view.zoom - sourceZoom);
         const renderedTileSize = TILE_SIZE * zoomScale;
@@ -356,31 +376,43 @@
         const minY = Math.max(0, Math.floor(view.top / renderedTileSize));
         const maxY = Math.min(tileCount - 1, Math.floor((view.top + view.height) / renderedTileSize));
         const opacity = Math.max(0.1, Math.min(1, Number(configuration.opacity === null || configuration.opacity === undefined ? 0.55 : configuration.opacity)));
-        const signature = [frame.path, sourceZoom, minX, maxX, minY, maxY,
-          Math.round(view.left), Math.round(view.top), opacity].join(':');
-        if (signature !== this.signature) {
-          this.layer.innerHTML = '';
-          this.layer.style.opacity = opacity;
-          for (let tileY = minY; tileY <= maxY; tileY += 1) {
-            for (let tileX = minX; tileX <= maxX; tileX += 1) {
-              const wrappedX = ((tileX % tileCount) + tileCount) % tileCount;
-              const image = document.createElement('img');
+        const nextTiles = new Map();
+        this.layer.style.opacity = opacity;
+        for (let tileY = minY; tileY <= maxY; tileY += 1) {
+          for (let tileX = minX; tileX <= maxX; tileX += 1) {
+            const wrappedX = ((tileX % tileCount) + tileCount) % tileCount;
+            const key = [frame.path, sourceZoom, tileX, tileY].join(':');
+            let image = this.tiles.get(key);
+            if (!image || Date.now() - Number(image.dataset.weatherFailedAt) >= WEATHER_TILE_RETRY_MS) {
+              image = document.createElement('img');
               image.alt = '';
               image.draggable = false;
+              const update = () => {
+                if (this.tiles.get(key) === image) this.updateStatus(frame);
+              };
+              image.addEventListener('load', update);
+              image.addEventListener('error', () => {
+                image.dataset.weatherFailedAt = String(Date.now());
+                update();
+              });
               image.src = `api/weather-tile${frame.path}/256/${sourceZoom}/${wrappedX}/${tileY}/2/1_1.png`;
-              image.style.left = `${tileX * renderedTileSize - view.left}px`;
-              image.style.top = `${tileY * renderedTileSize - view.top}px`;
-              image.style.width = `${renderedTileSize}px`;
-              image.style.height = `${renderedTileSize}px`;
               this.layer.appendChild(image);
             }
+            image.style.left = `${tileX * renderedTileSize - view.left}px`;
+            image.style.top = `${tileY * renderedTileSize - view.top}px`;
+            image.style.width = `${renderedTileSize}px`;
+            image.style.height = `${renderedTileSize}px`;
+            nextTiles.set(key, image);
           }
-          this.signature = signature;
         }
+        this.tiles.forEach((image, key) => {
+          if (nextTiles.get(key) !== image) this.layer.removeChild(image);
+        });
+        this.tiles = nextTiles;
         this.setVisible(true);
-        const timestamp = new Date(frame.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-        this.status.textContent = `LIVE RAIN · ${timestamp}`;
+        this.updateStatus(frame);
       }).catch(error => {
+        if (generation !== this.renderGeneration) return;
         this.layer.hidden = true;
         this.attribution.hidden = true;
         this.status.hidden = false;
