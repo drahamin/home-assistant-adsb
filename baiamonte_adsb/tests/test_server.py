@@ -201,11 +201,37 @@ class DashboardTests(unittest.TestCase):
     def test_supplemental_weather_uses_sicily_aviation_stations(self):
         forecast = {"current": {"temperature_2m": 22}, "daily": {"time": ["2026-08-09"]}}
         metars = [{"icaoId": "LICC", "fltCat": "VFR", "wspd": 8}]
-        with patch.object(dashboard, "fetch_json", side_effect=[forecast, metars]) as fetch:
+        with patch.object(dashboard, "cached_weather_json", side_effect=[forecast, metars]) as fetch:
             weather = dashboard.supplemental_weather({"lat": 37.847, "lon": 14.925})
         self.assertEqual(weather["current"]["temperature_2m"], 22)
         self.assertEqual(weather["aviation"][0]["station"], "LICC")
         self.assertIn("LICC,LICR,LICZ,LICB", fetch.call_args_list[1].args[1])
+
+    def test_cold_weather_reads_queue_one_background_refresh(self):
+        cache = {}
+        with (
+            patch.object(dashboard, "EXTERNAL_CACHE", cache),
+            patch.object(dashboard, "WEATHER_REFRESHING", set()),
+            patch.object(dashboard, "WEATHER_NEXT_ATTEMPT", {}),
+            patch.object(dashboard, "fetch_json") as fetch,
+            patch.object(dashboard.threading, "Thread") as worker,
+        ):
+            self.assertIsNone(dashboard.cached_weather_json("forecast", "fixture", 60))
+            self.assertIsNone(dashboard.cached_weather_json("forecast", "fixture", 60))
+            worker.assert_called_once()
+            worker.return_value.start.assert_called_once()
+            fetch.assert_not_called()
+
+            fetch.side_effect = OSError("upstream is unavailable")
+            worker.call_args.kwargs["target"]()
+            self.assertEqual(dashboard.WEATHER_REFRESHING, set())
+            self.assertIsNone(dashboard.cached_weather_json("forecast", "fixture", 60))
+            worker.assert_called_once()
+
+            cache["forecast"] = (time.time() - 100, {"cached": True})
+            self.assertEqual(dashboard.cached_weather_json("forecast", "fixture", 60), {"cached": True})
+            cache["forecast"] = (time.time() - 200, {"expired": True})
+            self.assertIsNone(dashboard.cached_weather_json("forecast", "fixture", 60))
 
     def test_opensky_airport_board_returns_observed_catania_movements(self):
         observed = [{"icao24": "4ca8af", "callsign": "RYR43ET", "estDepartureAirport": "LIRF", "estArrivalAirport": "LICC", "firstSeen": 10, "lastSeen": 20}]
