@@ -91,6 +91,10 @@ last_aircraft_read_at = 0.0
 JSON_FILE_CACHE_LOCK = threading.Lock()
 JSON_FILE_CACHE: dict[str, tuple[tuple[int, int], object]] = {}
 EXTERNAL_CACHE: dict[str, tuple[float, object]] = {}
+WEATHER_REFRESH_LOCK = threading.Lock()
+WEATHER_REFRESHING: set[str] = set()
+WEATHER_NEXT_ATTEMPT: dict[str, float] = {}
+
 MIAMI_PROXY_LOCK = threading.Lock()
 MIAMI_PROXY_CACHE: dict[str, object] = {
     "attempted_at": 0.0, "received_at": 0.0, "generated_at": 0.0,
@@ -430,6 +434,30 @@ def miami_proxy_status() -> dict:
     return result
 
 
+def cached_weather_json(key: str, url: str, ttl: int) -> object | None:
+    """Keep external weather I/O away from aircraft and health requests."""
+    def refresh() -> None:
+        try:
+            fetch_json(key, url, ttl)
+        except (OSError, ValueError):
+            pass
+        finally:
+            with WEATHER_REFRESH_LOCK:
+                WEATHER_REFRESHING.discard(key)
+
+    with WEATHER_REFRESH_LOCK:
+        cached = EXTERNAL_CACHE.get(key)
+        age = time.time() - cached[0] if cached else float("inf")
+        if age < ttl:
+            return cached[1]
+        now = time.monotonic()
+        if key not in WEATHER_REFRESHING and now >= WEATHER_NEXT_ATTEMPT.get(key, 0):
+            WEATHER_REFRESHING.add(key)
+            WEATHER_NEXT_ATTEMPT[key] = now + 30
+            threading.Thread(target=refresh, name=f"weather-{key}", daemon=True).start()
+        return cached[1] if cached and age < 3 * ttl else None
+
+
 def supplemental_weather(location: dict) -> dict:
     """Return live general and aviation weather appropriate for Sicily."""
     latitude, longitude = location.get("lat"), location.get("lon")
@@ -446,7 +474,7 @@ def supplemental_weather(location: dict) -> dict:
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
                 "wind_speed_10m_max,sunrise,sunset&forecast_days=5&timezone=auto"
             )
-            forecast = fetch_json("open-meteo", url, 300)
+            forecast = cached_weather_json("open-meteo", url, 300)
             if isinstance(forecast, dict):
                 result["current"] = forecast.get("current")
                 result["daily"] = forecast.get("daily")
@@ -455,7 +483,7 @@ def supplemental_weather(location: dict) -> dict:
             pass
     if enabled("AVIATION_WEATHER", True):
         try:
-            observations = fetch_json(
+            observations = cached_weather_json(
                 "sicily-metars",
                 "https://aviationweather.gov/api/data/metar?ids=LICC,LICR,LICZ,LICB&format=json",
                 120,
@@ -716,7 +744,7 @@ def clean_aircraft(record: dict, reference_lat: float | None = None, reference_l
     return cleaned
 
 
-def status_payload(include_miami: bool = True) -> dict:
+def status_payload(include_miami: bool = True, *, include_supplemental_weather: bool = True) -> dict:
     global receiver_signature
     raw, source = read_aircraft()
     location = current_location()
@@ -834,7 +862,8 @@ def status_payload(include_miami: bool = True) -> dict:
         RECEIVER_LOG.appendleft({"time": now, "message": message})
         receiver_signature = signature
     weather = weather_config("dashboard")
-    weather.update(supplemental_weather(location))
+    if include_supplemental_weather:
+        weather.update(supplemental_weather(location))
     try:
         display_limit = min(5000, max(100, int(os.getenv("ADSBHUB_DISPLAY_LIMIT", "1000"))))
     except ValueError:
@@ -892,7 +921,7 @@ def aircraft_feed(include_miami: bool | None = None) -> dict:
     """Return the deliberately small, credential-free feed used by wall displays."""
     if include_miami is None:
         include_miami = enabled("MIAMI_PROXY_SHOW_TV", False)
-    status = status_payload(include_miami=include_miami)
+    status = status_payload(include_miami=include_miami, include_supplemental_weather=False)
     nearest = [item for item in status["aircraft"] if item.get("distance_km") is not None][:10]
     return {
         "generated_at": status["generated_at"],
