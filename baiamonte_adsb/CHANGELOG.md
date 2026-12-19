@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.16
+
+- Serve the TV map’s Sicily and Miami controls as JavaScript and CSS so the aircraft map loads.
+
 ## 2.5.13
 
 - Fix dashboard tab switching and restore live target rendering. Match the Vineyard Operations header and replace the large overview banner with a compact receiver status row.
