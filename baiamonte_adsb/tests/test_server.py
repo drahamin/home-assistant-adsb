@@ -60,6 +60,21 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("tvParams.has('target_size')", script)
         self.assertIn("data.target_size", script)
 
+    def test_tv_site_focus_assets_are_served_with_their_actual_type(self):
+        for relative, types in (("site-focus.js", {"application/javascript", "text/javascript"}),
+                                ("site-focus.css", {"text/css"})):
+            with self.subTest(asset=relative):
+                handler = object.__new__(dashboard.Handler)
+                handler.path = f"/traffic-app/adsb/{relative}?v=252"
+                handler.headers = {}
+                handler.send_bytes = MagicMock()
+                handler.send_error = MagicMock()
+                handler.do_GET()
+                handler.send_error.assert_not_called()
+                body, content_type = handler.send_bytes.call_args.args
+                self.assertEqual(body, (dashboard.WEB_ROOT / relative).read_bytes())
+                self.assertIn(content_type.split(";", 1)[0], types)
+
     def test_tv_map_target_size_is_configurable_and_clamped(self):
         for value, expected in (("125", 125), ("20", 30), ("200", 180), ("invalid", 100)):
             os.environ["TV_MAP_TARGET_SIZE"] = value
